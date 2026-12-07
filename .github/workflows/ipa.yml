@@ -1,0 +1,61 @@
+# Free build: makes an unsigned Quran.ipa on a GitHub Mac runner (no Apple Developer account needed).
+# Install it on an iPhone from a Windows or Mac computer with Sideloadly or AltStore, signing with a free Apple ID
+# (free signing lasts 7 days, then reinstall/refresh).
+name: IPA (free)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', 'docs/**', '.github/workflows/ipa.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project Quran.xcodeproj -scheme Quran -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Package IPA
+        run: |
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/pkg/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/pkg/Payload/"
+          (cd "$RUNNER_TEMP/pkg" && zip -qry "$GITHUB_WORKSPACE/Quran.ipa" Payload)
+          ls -la Quran.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quran-ipa
+          path: Quran.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ipa-${{ github.run_number }}"
+          gh release create "$TAG" Quran.ipa --title "المصحف الشريف – نسخة ${{ github.run_number }}" \
+            --notes "ملف Quran.ipa غير موقّع. ثبّته على الآيفون عبر Sideloadly أو AltStore بحساب Apple العادي (صالح ٧ أيام ثم يُجدَّد)."
