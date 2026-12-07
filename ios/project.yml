@@ -8,6 +8,7 @@ targets:
   Quran:
     type: application
     platform: iOS
+    scheme: {}
     sources:
       - path: Quran
       - path: ../docs
